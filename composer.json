@@ -1,5 +1,5 @@
 {
-    "name": "tomazov/geoip2-update",
+    "name": "neto737/geoip2-update",
     "description": "Update GeoIP2/GeoLite2 databases from your script, program or via composer.",
     "keywords": [
         "geoip",
@@ -10,18 +10,32 @@
     ],
     "type": "library",
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Neto",
+            "email": "tynhomello@gmail.com",
+            "homepage": "https://github.com/neto737"
+        }
+    ],
+    "homepage": "https://github.com/neto737/geoip2-update",
+    "support": {
+        "issues": "https://github.com/neto737/geoip2-update/issues",
+        "source": "https://github.com/neto737/geoip2-update"
+    },
+    "replace": {
+        "tomazov/geoip2-update": "*",
+        "tronovav/geoip2-update": "*"
+    },
     "require": {
-        "php": ">=5.3",
-        "ext-curl": "*",
-        "ext-json": "*"
+        "php": "^8.3",
+        "ext-curl": "*"
     },
     "suggest": {
         "ext-zip": "Required for updating the CSV databases."
     },
     "autoload": {
         "psr-4": {
-            "tomazov\\GeoIP2Update\\": "src/"
+            "neto737\\GeoIP2Update\\": "src/"
         }
-    },
-    "minimum-stability": "stable"
+    }
 }

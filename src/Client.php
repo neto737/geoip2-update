@@ -1,366 +1,330 @@
 <?php
 
+declare(strict_types=1);
+
 /*
- * This file is part of tomazov\GeoIP2Update.
+ * This file is part of neto737\GeoIP2Update.
  *
  * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
-namespace tomazov\GeoIP2Update;
+namespace neto737\GeoIP2Update;
 
-/**
- * Class Client
- * @package tomazov\GeoIP2Update
- */
 class Client
 {
-    const TYPE_MMDB = 'mmdb';
-    const TYPE_CSV = 'csv';
+    public const string TYPE_MMDB = 'mmdb';
+    public const string TYPE_CSV  = 'csv';
 
-    const ARCHIVE_GZ = 'tar.gz';
-    const ARCHIVE_ZIP = 'zip';
+    public const string ARCHIVE_GZ  = 'tar.gz';
+    public const string ARCHIVE_ZIP = 'zip';
+
+    protected const string URL_API             = 'https://download.maxmind.com/app/geoip_download';
+    protected const string LAST_MODIFIED_FILE  = 'last-modified.txt';
+
+    protected const array REMOTE_EDITIONS = [
+        'GeoLite2-ASN'        => self::TYPE_MMDB,
+        'GeoLite2-City'       => self::TYPE_MMDB,
+        'GeoLite2-Country'    => self::TYPE_MMDB,
+
+        'GeoIP2-ASN'          => self::TYPE_MMDB,
+        'GeoIP2-City'         => self::TYPE_MMDB,
+        'GeoIP2-Country'      => self::TYPE_MMDB,
+
+        'GeoLite2-ASN-CSV'    => self::TYPE_CSV,
+        'GeoLite2-City-CSV'   => self::TYPE_CSV,
+        'GeoLite2-Country-CSV' => self::TYPE_CSV,
+
+        'GeoIP2-ASN-CSV'      => self::TYPE_CSV,
+        'GeoIP2-City-CSV'     => self::TYPE_CSV,
+        'GeoIP2-Country-CSV'  => self::TYPE_CSV,
+    ];
+
+    protected const array REMOTE_TYPES = [
+        self::TYPE_MMDB => self::ARCHIVE_GZ,
+        self::TYPE_CSV  => self::ARCHIVE_ZIP,
+    ];
 
     /**
-     * @var string Your accountвЂ™s actual license key in www.maxmind.com.
+     * @var string Your account's actual license key in www.maxmind.com.
      * @link https://support.maxmind.com/account-faq/license-keys/where-do-i-find-my-license-key/
      */
-    public $license_key;
+    public ?string $license_key = null;
 
     /**
      * @var string[] Database editions list to update.
      * @link https://www.maxmind.com/en/accounts/current/geoip/downloads/
      */
-    public $editions = array(
+    public array $editions = [
         'GeoLite2-ASN',
         'GeoLite2-City',
         'GeoLite2-Country',
-    );
+    ];
 
-    /**
-     * @var string Destination directory. Directory where your copies of databases are stored. Your old databases will be updated there.
-     */
-    public $dir;
+    /** @var string Destination directory where database copies are stored. */
+    public ?string $dir = null;
 
-    protected $urlApi = 'https://download.maxmind.com/app/geoip_download';
-    protected $updated = array();
-    protected $errors = array();
-    protected $errorUpdateEditions = array();
-    protected $remoteEditions = array(
-        'GeoLite2-ASN' => self::TYPE_MMDB,
-        'GeoLite2-City' => self::TYPE_MMDB,
-        'GeoLite2-Country' => self::TYPE_MMDB,
-
-        'GeoIP2-ASN' => self::TYPE_MMDB,
-        'GeoIP2-City' => self::TYPE_MMDB,
-        'GeoIP2-Country' => self::TYPE_MMDB,
-
-        'GeoLite2-ASN-CSV' => self::TYPE_CSV,
-        'GeoLite2-City-CSV' => self::TYPE_CSV,
-        'GeoLite2-Country-CSV' => self::TYPE_CSV,
-
-        'GeoIP2-ASN-CSV' => self::TYPE_CSV,
-        'GeoIP2-City-CSV' => self::TYPE_CSV,
-        'GeoIP2-Country-CSV' => self::TYPE_CSV,
-    );
-    protected $remoteTypes = array(
-        self::TYPE_MMDB => self::ARCHIVE_GZ,
-        self::TYPE_CSV => self::ARCHIVE_ZIP,
-    );
-    protected $lastModifiedStorageFileName = 'last-modified.txt';
+    protected array $updated             = [];
+    protected array $errors              = [];
+    protected array $errorUpdateEditions = [];
 
     public function __construct(array $params)
     {
         $this->setConfParams($params);
-        $thisClass = new \ReflectionClass($this);
-        foreach ($params as $key => $value)
-            if ($thisClass->hasProperty($key) && $thisClass->getProperty($key)->isPublic())
-                $this->$key = $value;
-            else
-                $this->errors[] = "The \"{$key}\" parameter does not exist. Just remove it from the options. See https://github.com/tomazov/geoip2-update";
 
-        $this->editions = array_unique((array)$this->editions);
+        $this->license_key = $params['license_key'] ?? $this->license_key;
+        $this->dir         = $params['dir']         ?? $this->dir;
+        $this->editions    = (array) ($params['editions'] ?? $this->editions);
+
+        foreach (array_keys($params) as $key) {
+            if (!in_array($key, ['license_key', 'dir', 'editions'], true)) {
+                $this->errors[] = "The \"{$key}\" parameter does not exist. Just remove it from the options. See https://github.com/neto737/geoip2-update";
+            }
+        }
+
+        $this->editions = array_unique($this->editions);
     }
 
-    /**
-     * Update info.
-     * @return array
-     */
-    public function updated()
+    public function updated(): array
     {
         return $this->updated;
     }
 
-    /**
-     * Update errors.
-     * @return array
-     */
-    public function errors()
+    public function errors(): array
     {
         return array_merge($this->errors, array_values($this->errorUpdateEditions));
     }
 
-    /**
-     * Database update launcher.
-     */
-    public function run()
+    public function run(): void
     {
-        if (!$this->validate())
+        if (!$this->validate()) {
             return;
+        }
 
-        foreach ($this->editions as $editionId)
+        foreach ($this->editions as $editionId) {
             $this->updateEdition($editionId);
-    }
-
-    protected function setConfParams(&$params)
-    {
-        if (array_key_exists('geoipConfFile', $params)) {
-            if(is_file($params['geoipConfFile']) && is_readable($params['geoipConfFile'])) {
-                $confParams = array();
-                foreach (file($params['geoipConfFile']) as $line) {
-                    $confString = trim($line);
-                    if (preg_match('/^\s*(?P<name>LicenseKey|EditionIDs)\s+(?P<value>([\w-]+\s*)+)$/', $confString, $matches)) {
-                        $confParams[$matches['name']] = $matches['name'] === 'EditionIDs'
-                            ? array_values(array_filter(explode(' ', $matches['value']), function ($val) {
-                                return trim($val);
-                            }))
-                            : trim($matches['value']);
-                    }
-                }
-                $this->license_key = !empty($confParams['LicenseKey']) ? $confParams['LicenseKey'] : $this->license_key;
-                $this->editions = !empty($confParams['EditionIDs']) ? $confParams['EditionIDs'] : $this->editions;
-            }
-            else{
-                $this->errors[] = 'The geoipConfFile parameter was specified, but the file itself is missing or unreadable. See https://github.com/tomazov/geoip2-update';
-            }
-            unset($params['geoipConfFile']);
         }
     }
 
-    /**
-     * @return bool
-     */
-    protected function validate()
+    protected function setConfParams(array &$params): void
     {
-        if (!empty($this->errors))
-            return false;
+        if (!array_key_exists('geoipConfFile', $params)) {
+            return;
+        }
 
-        if (!is_dir($this->dir) || !is_writable($this->dir))
-            $this->errors[] = sprintf("Destination directory %s.", (empty($this->dir) ? "not specified" : "$this->dir is not writable"));
+        if (is_file($params['geoipConfFile']) && is_readable($params['geoipConfFile'])) {
+            $confParams = [];
+            foreach (file($params['geoipConfFile']) as $line) {
+                $confString = trim($line);
+                if (preg_match('/^\s*(?P<name>LicenseKey|EditionIDs)\s+(?P<value>([\w-]+\s*)+)$/', $confString, $matches)) {
+                    $confParams[$matches['name']] = $matches['name'] === 'EditionIDs'
+                        ? array_values(array_filter(explode(' ', $matches['value']), static fn(string $val): bool => trim($val) !== ''))
+                        : trim($matches['value']);
+                }
+            }
+            $this->license_key = $confParams['LicenseKey'] ?? $this->license_key;
+            $this->editions    = $confParams['EditionIDs']  ?? $this->editions;
+        } else {
+            $this->errors[] = 'The geoipConfFile parameter was specified, but the file itself is missing or unreadable. See https://github.com/neto737/geoip2-update';
+        }
 
-        if (empty($this->license_key))
-            $this->errors[] = "You must specify your license_key https://support.maxmind.com/account-faq/license-keys/where-do-i-find-my-license-key/";
-
-        if (empty($this->editions))
-            $this->errors[] = "No GeoIP revision names are specified for the update. Specify the \"editions\" parameter in the config. See https://github.com/tomazov/geoip2-update";
-
-        if (!empty($this->errors))
-            return false;
-
-        return true;
+        unset($params['geoipConfFile']);
     }
 
-    /**
-     * @param string $editionId
-     */
-    protected function updateEdition($editionId)
+    protected function validate(): bool
     {
-        if (!array_key_exists($editionId, $this->remoteEditions)) {
+        if (!empty($this->errors)) {
+            return false;
+        }
+
+        if (!is_dir($this->dir) || !is_writable($this->dir)) {
+            $this->errors[] = sprintf(
+                'Destination directory %s.',
+                empty($this->dir) ? 'not specified' : "{$this->dir} is not writable"
+            );
+        }
+
+        if (empty($this->license_key)) {
+            $this->errors[] = 'You must specify your license_key https://support.maxmind.com/account-faq/license-keys/where-do-i-find-my-license-key/';
+        }
+
+        if (empty($this->editions)) {
+            $this->errors[] = 'No GeoIP revision names are specified for the update. Specify the "editions" parameter in the config. See https://github.com/neto737/geoip2-update';
+        }
+
+        return empty($this->errors);
+    }
+
+    protected function updateEdition(string $editionId): void
+    {
+        if (!array_key_exists($editionId, self::REMOTE_EDITIONS)) {
             $this->errorUpdateEditions[$editionId] = "The Edition ID: \"{$editionId}\" does not exist or is not currently supported for updating.";
             return;
         }
+
         if ($this->getArchiveType($editionId) === self::ARCHIVE_ZIP && !class_exists('\ZipArchive')) {
-            $this->errorUpdateEditions[$editionId] = "PHP zip extension is required to update csv databases. See https://www.php.net/manual/en/zip.installation.php to install zip php extension.";
+            $this->errorUpdateEditions[$editionId] = 'PHP zip extension is required to update csv databases. See https://www.php.net/manual/en/zip.installation.php to install zip php extension.';
             return;
         }
+
         $newFileRequestHeaders = $this->headers($editionId);
-        if (!empty($this->errorUpdateEditions[$editionId]))
+        if (!empty($this->errorUpdateEditions[$editionId])) {
             return;
+        }
 
-        $remoteFileLastModified = date_create($newFileRequestHeaders['last-modified'][0])->getTimestamp();
-        $localFileLastModified = is_file($this->getEditionDirectory($editionId) . DIRECTORY_SEPARATOR . $this->lastModifiedStorageFileName) ?
-            (int)file_get_contents($this->getEditionDirectory($editionId) . DIRECTORY_SEPARATOR . $this->lastModifiedStorageFileName) : 0;
+        $remoteFileLastModified = (new \DateTimeImmutable($newFileRequestHeaders['last-modified'][0]))->getTimestamp();
+        $lastModifiedPath       = $this->getEditionDirectory($editionId) . DIRECTORY_SEPARATOR . self::LAST_MODIFIED_FILE;
+        $localFileLastModified  = is_file($lastModifiedPath) ? (int) file_get_contents($lastModifiedPath) : 0;
 
-        if ($remoteFileLastModified !== $localFileLastModified) {
+        if ($remoteFileLastModified === $localFileLastModified) {
+            $this->updated[] = "{$editionId} does not need to be updated.";
+            return;
+        }
 
-            $this->download($editionId);
-            if (!empty($this->errorUpdateEditions[$editionId]))
-                return;
+        $this->download($editionId);
+        if (!empty($this->errorUpdateEditions[$editionId])) {
+            return;
+        }
 
-            $this->extract($editionId);
-            if (!empty($this->errorUpdateEditions[$editionId]))
-                return;
+        $this->extract($editionId);
+        if (!empty($this->errorUpdateEditions[$editionId])) {
+            return;
+        }
 
-            file_put_contents($this->getEditionDirectory($editionId) . DIRECTORY_SEPARATOR . $this->lastModifiedStorageFileName, $remoteFileLastModified);
-            $this->updated[] = "$editionId has been updated.";
-        } else
-            $this->updated[] = "$editionId does not need to be updated.";
+        file_put_contents($lastModifiedPath, $remoteFileLastModified);
+        $this->updated[] = "{$editionId} has been updated.";
     }
 
-    /**
-     * @param string $editionId
-     * @return string
-     */
-    protected function getRequestUrl($editionId)
+    protected function getRequestUrl(string $editionId): string
     {
-        return $this->urlApi . '?' . http_build_query(array(
-                'edition_id' => $editionId,
-                'suffix' => $this->getArchiveType($editionId),
-                'license_key' => $this->license_key,
-            ));
+        return self::URL_API . '?' . http_build_query([
+            'edition_id'  => $editionId,
+            'suffix'      => $this->getArchiveType($editionId),
+            'license_key' => $this->license_key,
+        ]);
     }
 
-    /**
-     * @param string $editionId
-     * @return string
-     */
-    protected function getArchiveType($editionId)
+    protected function getArchiveType(string $editionId): string
     {
-        return $this->remoteTypes[$this->remoteEditions[$editionId]];
+        return self::REMOTE_TYPES[self::REMOTE_EDITIONS[$editionId]];
     }
 
-    /**
-     * @param string $editionId
-     * @return string
-     */
-    protected function getArchiveFile($editionId)
+    protected function getArchiveFile(string $editionId): string
     {
         return $this->dir . DIRECTORY_SEPARATOR . $editionId . '.' . $this->getArchiveType($editionId);
     }
 
-    /**
-     * @param $editionId
-     * @return string
-     */
-    protected function getEditionDirectory($editionId)
+    protected function getEditionDirectory(string $editionId): string
     {
         return $this->dir . DIRECTORY_SEPARATOR . $editionId;
     }
 
-    /**
-     * @param string $editionId
-     * @return array
-     */
-    protected function headers($editionId)
+    protected function headers(string $editionId): array
     {
-        $headers = array();
-        $ch = curl_init($this->getRequestUrl($editionId));
-        curl_setopt_array($ch, array(
-            CURLOPT_USERAGENT => 'Otpusk.com',
-            CURLOPT_HEADER => true,
-            CURLOPT_NOBODY => true,
+        $headers = [];
+        $ch      = curl_init($this->getRequestUrl($editionId));
+        curl_setopt_array($ch, [
+            CURLOPT_USERAGENT      => 'Otpusk.com',
+            CURLOPT_HEADER         => true,
+            CURLOPT_NOBODY         => true,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADERFUNCTION => function ($curl, $header) use (&$headers) {
+            CURLOPT_HEADERFUNCTION => static function (\CurlHandle $curl, string $header) use (&$headers): int {
                 $headerArray = explode(':', $header, 2);
-                if (count($headerArray) >= 2) // ignore invalid headers
+                if (count($headerArray) >= 2) {
                     $headers[strtolower(trim($headerArray[0]))][] = trim($headerArray[1]);
+                }
                 return strlen($header);
-            }
-        ));
+            },
+        ]);
+
         curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
-        switch ($httpCode) {
-            case 200:
-                break;
-            case 401:
-                $this->errorUpdateEditions[$editionId] = "Error downloading \"{$editionId}\". Invalid license key.";
-                break;
-            case 403:
-                $this->errorUpdateEditions[$editionId] = "Error downloading \"{$editionId}\". Invalid product ID or subscription expired for \"{$editionId}\".";
-                break;
-            case 404:
-                $this->errorUpdateEditions[$editionId] = "Edition ID: \"{$editionId}\" not found in maxmind.com. The remote server responded with a \"{$httpCode}\" error.";
-                break;
-            case 0:
-                $this->errorUpdateEditions[$editionId] = "Error downloading \"{$editionId}\". The remote server is not available.";
-                break;
-            default:
-                $this->errorUpdateEditions[$editionId] = "Error downloading \"{$editionId}\". The remote server responded with a \"{$httpCode}\" error.";
+        if ($httpCode !== 200) {
+            $this->errorUpdateEditions[$editionId] = match ($httpCode) {
+                401     => "Error downloading \"{$editionId}\". Invalid license key.",
+                403     => "Error downloading \"{$editionId}\". Invalid product ID or subscription expired for \"{$editionId}\".",
+                404     => "Edition ID: \"{$editionId}\" not found in maxmind.com. The remote server responded with a \"{$httpCode}\" error.",
+                0       => "Error downloading \"{$editionId}\". The remote server is not available.",
+                default => "Error downloading \"{$editionId}\". The remote server responded with a \"{$httpCode}\" error.",
+            };
         }
 
-        if (empty($headers['content-disposition']) && empty($this->errorUpdateEditions[$editionId]))
+        if (empty($headers['content-disposition']) && empty($this->errorUpdateEditions[$editionId])) {
             $this->errorUpdateEditions[$editionId] = "Edition ID: \"{$editionId}\" not found in maxmind.com";
+        }
 
-        if (!empty($this->errorUpdateEditions[$editionId]))
-            return array();
+        if (!empty($this->errorUpdateEditions[$editionId])) {
+            return [];
+        }
 
         return $headers;
     }
 
-    /**
-     * @param string $editionId
-     */
-    protected function download($editionId)
+    protected function download(string $editionId): void
     {
         $ch = curl_init($this->getRequestUrl($editionId));
         $fh = fopen($this->getArchiveFile($editionId), 'wb');
-        curl_setopt_array($ch, array(
-            CURLOPT_HTTPGET => true,
-            CURLOPT_BINARYTRANSFER => true,
-            CURLOPT_HEADER => false,
-            CURLOPT_CUSTOMREQUEST => 'GET',
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPGET        => true,
+            CURLOPT_HEADER         => false,
+            CURLOPT_CUSTOMREQUEST  => 'GET',
             CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_FILE => $fh,
-        ));
-        $response = curl_exec($ch);
-        curl_close($ch);
+            CURLOPT_FILE           => $fh,
+        ]);
+        $response  = curl_exec($ch);
+        $curlError = curl_error($ch);
         fclose($fh);
-        if ($response === false)
-            $this->errorUpdateEditions[$editionId] = "Error download \"{$editionId}\": " . curl_error($ch);
+
+        if ($response === false) {
+            $this->errorUpdateEditions[$editionId] = "Error download \"{$editionId}\": {$curlError}";
+        }
     }
 
-    /**
-     * @param string $editionId
-     */
-    protected function extract($editionId)
+    protected function extract(string $editionId): void
     {
-        switch ($this->getArchiveType($editionId)) {
-            case self::ARCHIVE_GZ:
-
-                $phar = new \PharData($this->getArchiveFile($editionId));
-                $phar->extractTo($this->dir, null, true);
-                break;
-            case self::ARCHIVE_ZIP:
-
-                $zip = new \ZipArchive;
-                $zip->open($this->getArchiveFile($editionId));
-                $zip->extractTo($this->dir);
-                $zip->close();
-                break;
+        if ($this->getArchiveType($editionId) === self::ARCHIVE_GZ) {
+            $phar = new \PharData($this->getArchiveFile($editionId));
+            $phar->extractTo($this->dir, null, true);
+        } else {
+            $zip = new \ZipArchive();
+            $zip->open($this->getArchiveFile($editionId));
+            $zip->extractTo($this->dir);
+            $zip->close();
         }
 
         unlink($this->getArchiveFile($editionId));
 
-        if (!is_dir($this->getEditionDirectory($editionId)))
+        if (!is_dir($this->getEditionDirectory($editionId))) {
             mkdir($this->getEditionDirectory($editionId));
+        }
 
         $directories = new \DirectoryIterator($this->dir);
-        foreach ($directories as $directory)
-            /* @var \DirectoryIterator $directory */
+        foreach ($directories as $directory) {
             if ($directory->isDir() && preg_match('/^' . $editionId . '[_\d]+$/i', $directory->getFilename())) {
                 $newEditionDirectory = new \DirectoryIterator($directory->getPathname());
-                foreach ($newEditionDirectory as $item)
-                    if ($item->isFile())
+                foreach ($newEditionDirectory as $item) {
+                    if ($item->isFile()) {
                         rename($item->getPathname(), $this->getEditionDirectory($editionId) . DIRECTORY_SEPARATOR . $item->getFilename());
+                    }
+                }
                 $this->deleteDirectory($directory->getPathname());
                 break;
             }
+        }
     }
 
-    /**
-     * @param string $directoryPath
-     */
-    protected function deleteDirectory($directoryPath)
+    protected function deleteDirectory(string $directoryPath): void
     {
-        if (is_dir($directoryPath)) {
-            $directory = new \RecursiveDirectoryIterator($directoryPath, \FilesystemIterator::SKIP_DOTS);
-            $children = new \RecursiveIteratorIterator($directory, \RecursiveIteratorIterator::CHILD_FIRST);
-            foreach ($children as $child)
-                /* @var \RecursiveDirectoryIterator $child */
-                $child->isDir() ? rmdir($child) : unlink($child);
-            rmdir($directoryPath);
+        if (!is_dir($directoryPath)) {
+            return;
         }
+
+        $directory = new \RecursiveDirectoryIterator($directoryPath, \FilesystemIterator::SKIP_DOTS);
+        $children  = new \RecursiveIteratorIterator($directory, \RecursiveIteratorIterator::CHILD_FIRST);
+        foreach ($children as $child) {
+            $child->isDir() ? rmdir($child->getPathname()) : unlink($child->getPathname());
+        }
+        rmdir($directoryPath);
     }
 }

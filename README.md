@@ -1,24 +1,111 @@
-INSTALLATION
-------------
+# GeoIP2 Update
+
+Update GeoIP2/GeoLite2 databases from your PHP script or automatically via Composer.
+
+## Requirements
+
+- PHP **8.3+**
+- `ext-curl`
+- `ext-zip` *(only required for CSV database editions)*
+- A valid [MaxMind license key](https://support.maxmind.com/account-faq/license-keys/where-do-i-find-my-license-key/)
+
+## Installation
 
 ```bash
- composer require tomazov/geoip2-update
+composer require neto737/geoip2-update
 ```
 
-FEATURES
---------
+## Usage
 
-### 1. Updating GeoIP2 databases via Composer.
+### 1. Automatic updates via Composer
 
-To update Geoip2 databases via Composer, you can set up an update call in your `composer.json`.
-Each time the `composer update` command is invoked, the library will check for updates on the "maxmind.com" server and update the Geoip2 databases if necessary.
-You can also update only `GeoIP2` databases without updating all project dependencies:
-`composer update tomazov/geoip2-update`.
+Add the configuration to your project's `composer.json`. The databases will be checked and updated every time `composer update` or `composer update neto737/geoip2-update` runs.
 
-### 2. Updating GeoIP2 databases from your PHP application.
+```json
+{
+    "scripts": {
+        "post-update-cmd": "neto737\\GeoIP2Update\\ComposerClient::run"
+    },
+    "extra": {
+        "neto737\\GeoIP2Update\\ComposerClient::run": {
+            "license_key": "YOUR_LICENSE_KEY",
+            "dir": "@composer/../geoip2"
+        }
+    }
+}
+```
 
-You can use this option to update `GeoIP2` databases from your PHP project, or use `Cron` on Linux, or use `Task Scheduler` on Windows.
+The `@composer` token is replaced with the directory of your `composer.json` file.
 
-### 3. Simple, cross-platform and reliable.
+### 2. Programmatic updates from PHP
 
-Does not depend on the operating system and can be used on hosting services and production servers.
+```php
+use neto737\GeoIP2Update\Client;
+
+$client = new Client([
+    'license_key' => 'YOUR_LICENSE_KEY',
+    'dir'         => '/path/to/geoip2',
+    'editions'    => ['GeoLite2-ASN', 'GeoLite2-City', 'GeoLite2-Country'],
+]);
+
+$client->run();
+
+foreach ($client->updated() as $message) {
+    echo $message . PHP_EOL;
+}
+
+foreach ($client->errors() as $error) {
+    echo 'Error: ' . $error . PHP_EOL;
+}
+```
+
+### 3. Loading the configuration from a GeoIP.conf file
+
+```php
+$client = new Client([
+    'geoipConfFile' => '/etc/GeoIP.conf',
+    'dir'           => '/path/to/geoip2',
+]);
+
+$client->run();
+```
+
+The `GeoIP.conf` file is the standard MaxMind configuration format:
+
+```
+AccountID  12345
+LicenseKey YOUR_LICENSE_KEY
+EditionIDs GeoLite2-ASN GeoLite2-City GeoLite2-Country
+```
+
+## Configuration options
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `license_key` | `string` | Your MaxMind license key |
+| `dir` | `string` | Directory where database files will be stored |
+| `editions` | `string[]` | List of edition IDs to update (see below) |
+| `geoipConfFile` | `string` | Path to a `GeoIP.conf` file (sets `license_key` and `editions`) |
+
+## Supported editions
+
+| Edition ID | Format |
+|------------|--------|
+| `GeoLite2-ASN` | MMDB |
+| `GeoLite2-City` | MMDB |
+| `GeoLite2-Country` | MMDB |
+| `GeoIP2-ASN` | MMDB |
+| `GeoIP2-City` | MMDB |
+| `GeoIP2-Country` | MMDB |
+| `GeoLite2-ASN-CSV` | ZIP |
+| `GeoLite2-City-CSV` | ZIP |
+| `GeoLite2-Country-CSV` | ZIP |
+| `GeoIP2-ASN-CSV` | ZIP |
+| `GeoIP2-City-CSV` | ZIP |
+| `GeoIP2-Country-CSV` | ZIP |
+
+CSV editions require `ext-zip`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
